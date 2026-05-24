@@ -32,7 +32,7 @@ export default function Sidebar({ theme, onTheme }) {
               key={item.label}
               className={`group flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-left text-sm transition ${
                 index === 0
-                  ? "border border-cyan-200/20 bg-white text-slate-950 shadow-premium"
+                  ? "border border-cyan-200/20 bg-black text-slate-950 shadow-premium"
                   : "border border-transparent text-slate-300 hover:border-white/10 hover:bg-white/10"
               }`}
               whileHover={{ x: 4 }}
