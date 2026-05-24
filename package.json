@@ -1,0 +1,12 @@
+{
+  "name": "personal-daily-progress-manager",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Premium client-side productivity dashboard for daily progress management.",
+  "scripts": {
+    "install:all": "npm install --prefix client",
+    "dev": "npm run dev --prefix client",
+    "build": "npm run build --prefix client",
+    "start": "npm run preview --prefix client"
+  }
+}
