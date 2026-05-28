@@ -60,7 +60,7 @@ function findBestMatch(items, title) {
 }
 
 export default function WavvyAgent() {
-  const { tasks, habits, goals, notes, plans, createTask, updateTask, deleteTask, toggleTaskToday, createHabit, toggleHabit, deleteHabit, createGoal, updateGoal, deleteGoal, createNote, deleteNote, createPlan } = useData();
+  const { tasks, habits, goals, notes, plans, analytics, user, createTask, updateTask, deleteTask, toggleTaskToday, createHabit, toggleHabit, deleteHabit, createGoal, updateGoal, deleteGoal, createNote, deleteNote, createPlan } = useData();
 
   const recognitionRef = useRef(null);
   const listeningRef   = useRef(false); // sync ref — never read `listening` state inside callbacks
@@ -101,9 +101,20 @@ export default function WavvyAgent() {
     processingRef.current = false;
     pushMessage("wavvy", message, action);
 
+    // STOP listening immediately to prevent picking up own voice
+    if (listeningRef.current) {
+      try {
+        recognitionRef.current?.stop();
+      } catch (_) {}
+    }
+
     if ((!forceVoice && mutedRef.current) || !window.speechSynthesis) {
-      // Not speaking via TTS — mic can resume right away if still listening
-      if (listeningRef.current) restartRecognition();
+      // Not speaking via TTS — mic can resume after a gap
+      if (listeningRef.current) {
+        setTimeout(() => {
+          if (listeningRef.current) restartRecognition();
+        }, 800);
+      }
       return;
     }
 
@@ -112,8 +123,12 @@ export default function WavvyAgent() {
     utterance.rate  = 1.04;
     utterance.pitch = 1.0;
     utterance.onend = () => {
-      // TTS done — resume mic if user is still in listening mode
-      if (listeningRef.current) restartRecognition();
+      // TTS done — resume mic with a safe gap to avoid picking up tail end of speech
+      if (listeningRef.current) {
+        setTimeout(() => {
+          if (listeningRef.current) restartRecognition();
+        }, 800);
+      }
     };
     window.speechSynthesis.speak(utterance);
   }
@@ -141,6 +156,13 @@ export default function WavvyAgent() {
     if (processingRef.current) return;   // drop duplicate firings
     processingRef.current = true;
 
+    // Stop recognition IMMEDIATELY to avoid feedback loop
+    if (listeningRef.current) {
+      try {
+        recognitionRef.current?.stop();
+      } catch (_) {}
+    }
+
     const command = cleanCommand(rawCommand);
     pushMessage("you", rawCommand);
     setThinking(true);
@@ -155,14 +177,25 @@ export default function WavvyAgent() {
         return speak(`Today is ${new Date().toLocaleDateString([], { weekday: "long", month: "long", day: "numeric", year: "numeric" })}.`);
       }
       if (includesAny(command, ["how are you", "what's up", "whats up", "hows it going", "how is it going"])) {
-        return speak("I'm doing great! Ready to help you crush your goals. What's on your mind?");
+        const score = Math.round(user?.productivityScore || 0);
+        const msgs = [
+          `I'm energized and ready! Your productivity score is ${score}. What can I help you with?`,
+          "Doing fantastic! Let's make today productive. What's on your agenda?",
+          "I'm here and focused! Ready to help you tackle your goals and habits."
+        ];
+        return speak(msgs[Math.floor(Math.random() * msgs.length)]);
       }
       if (includesAny(command, ["hello", "hi", "hey", "good morning", "good afternoon", "good evening"])) {
         const r = ["Hey there!", "Hi! Let's get to work.", "Hello! Need me to start a focus timer?", "Hey! What are we tackling today?"];
         return speak(r[Math.floor(Math.random() * r.length)]);
       }
       if (includesAny(command, ["who are you", "what are you", "your name"])) {
-        return speak("I am Wavvy, your local productivity assistant.");
+        const msgs = [
+          "I'm Wavvy, your AI productivity co-pilot. I help you manage tasks, habits, goals, notes, and focus sessions. I'm always listening and ready to help!",
+          "I'm Wavvy! Your personal productivity assistant. I can add tasks, create habits, set goals, save notes, and keep you focused on what matters.",
+          "I'm Wavvy, your intelligent productivity partner. I'm here to help you stay productive, reach your goals, and build great habits."
+        ];
+        return speak(msgs[Math.floor(Math.random() * msgs.length)]);
       }
       if (includesAny(command, ["tell me a joke", "joke", "make me laugh"])) {
         const jokes = [
@@ -224,9 +257,10 @@ export default function WavvyAgent() {
         await toggleTaskToday(match._id);
         return dispatchAppAction("complete_task", { title: match.title }, `Toggled task: ${match.title}.`);
       }
-      if (includesAny(command, ["show tasks", "what are my tasks", "list tasks", "tasks left"])) {
-        if (!remainingTasks.length) return dispatchAppAction("show_tasks", { count: 0 }, "You have no remaining tasks.");
-        return dispatchAppAction("show_tasks", { count: remainingTasks.length }, `You have ${remainingTasks.length} tasks: ${remainingTasks.map(t => t.title).join(", ")}.`);
+      if (includesAny(command, ["show tasks", "what are my tasks", "list tasks", "tasks left", "my tasks"])) {
+        if (!remainingTasks.length) return dispatchAppAction("show_tasks", { count: 0 }, "Amazing! You have no remaining tasks. You're all caught up!");
+        const tasksSummary = remainingTasks.map(t => `${t.title}${t.priority === "High" ? " (high priority)" : ""}`).join(", ");
+        return dispatchAppAction("show_tasks", { count: remainingTasks.length }, `You have ${remainingTasks.length} tasks remaining: ${tasksSummary}.`);
       }
       if (includesAny(command, ["analyze tasks", "analyze my day", "pending tasks", "next task", "unchecked tasks", "uncompleted tasks"])) {
         if (!remainingTasks.length) return dispatchAppAction("show_tasks", { count: 0 }, "No pending tasks. Great job!");
@@ -260,9 +294,11 @@ export default function WavvyAgent() {
         await toggleHabit(match._id);
         return dispatchAppAction("complete_habit", { title: match.title }, `Completed habit: ${match.title}.`);
       }
-      if (includesAny(command, ["show habits", "what are my habits", "list habits"])) {
-        if (!habits.length) return dispatchAppAction("show_habits", { count: 0 }, "You have no habits tracked.");
-        return dispatchAppAction("show_habits", { count: habits.length }, `Your habits: ${habits.map(h => h.title).join(", ")}.`);
+      if (includesAny(command, ["show habits", "what are my habits", "list habits", "my habits"])) {
+        if (!habits.length) return dispatchAppAction("show_habits", { count: 0 }, "You haven't created any habits yet. Ready to start building one?");
+        const today = todayKey();
+        const completedToday = habits.filter(h => h.logs?.some(l => l.date === today)).length;
+        return dispatchAppAction("show_habits", { count: habits.length }, `You have ${habits.length} habits. ${completedToday} completed today: ${habits.map(h => h.title).join(", ")}.`);
       }
 
       // GOALS
@@ -289,9 +325,13 @@ export default function WavvyAgent() {
         await updateGoal(match._id, { current });
         return dispatchAppAction("update_goal", { title: match.title, current }, `Updated ${match.title} to ${current} of ${match.target}.`);
       }
-      if (includesAny(command, ["show goals", "what are my goals", "list goals"])) {
-        if (!goals.length) return dispatchAppAction("show_goals", { count: 0 }, "You have no goals yet.");
-        return dispatchAppAction("show_goals", { count: goals.length }, `Your goals: ${goals.map(g => `${g.title}, ${g.current} of ${g.target}`).join("; ")}.`);
+      if (includesAny(command, ["show goals", "what are my goals", "list goals", "my goals"])) {
+        if (!goals.length) return dispatchAppAction("show_goals", { count: 0 }, "You haven't set any goals yet. Let's create one to keep you motivated!");
+        const goalStatus = goals.map(g => {
+          const progress = (Number(g.current) / Number(g.target) * 100).toFixed(0);
+          return `${g.title} at ${progress}% complete`;
+        }).join(", ");
+        return dispatchAppAction("show_goals", { count: goals.length }, `Your ${goals.length} goals: ${goalStatus}.`);
       }
 
       // FOCUS
@@ -307,11 +347,15 @@ export default function WavvyAgent() {
       }
 
       // SUMMARY
-      if (includesAny(command, ["summarize today", "daily summary", "how am i doing"])) {
-        const doneToday = tasks.filter((t) => t.dailyLogs?.some((l) => l.date === todayKey())).length;
-        const habitDone = habits.filter((h) => h.logs?.some((l) => l.date === todayKey())).length;
-        return dispatchAppAction("daily_summary", { doneToday, pending: remainingTasks.length, habitDone },
-          `Today: ${doneToday} tasks checked, ${remainingTasks.length} left, ${habitDone} habits done.`);
+      if (includesAny(command, ["summarize today", "daily summary", "how am i doing", "summary"])) {
+        const today = todayKey();
+        const doneToday = tasks.filter((t) => t.dailyLogs?.some((l) => l.date === today)).length;
+        const habitDone = habits.filter((h) => h.logs?.some((l) => l.date === today)).length;
+        const streak = analytics?.streak || 0;
+        const score = user?.productivityScore || 0;
+        const msg = `You're doing great! Today: ${doneToday} tasks done, ${remainingTasks.length} left, ${habitDone} habits completed. Your streak is ${streak} days, and your productivity score is ${Math.round(score)}.`;
+        return dispatchAppAction("daily_summary", { doneToday, pending: remainingTasks.length, habitDone, streak, score },
+          msg);
       }
 
       // NOTES
@@ -350,14 +394,25 @@ export default function WavvyAgent() {
         return dispatchAppAction("show_plan", { count: todayPlan.items.length }, `Your plan: ${todayPlan.items.map(i => i.text).join(", ")}.`);
       }
 
-      // GEMINI FALLBACK
-      const context = `Tasks: ${remainingTasks.map(t => t.title).join(", ")}. Habits: ${habits.map(h => h.title).join(", ")}.`;
+      // GEMINI FALLBACK - Enhanced context for better intelligence
+      const today = todayKey();
+      const completedToday = tasks.filter((t) => t.dailyLogs?.some((l) => l.date === today)).length;
+      const activeHabits = habits.filter((h) => h.logs?.some((l) => l.date === today)).length;
+      const completedGoals = goals.filter((g) => Number(g.current) >= Number(g.target)).length;
+      
+      const context = `User's current state: Productivity score ${Math.round(user?.productivityScore || 0)}, ${completedToday} of ${tasks.length} tasks done today, ${activeHabits} of ${habits.length} habits, ${completedGoals} of ${goals.length} goals achieved. Pending tasks: ${remainingTasks.slice(0, 5).map(t => t.title).join(", ") || "none"}. User asked: "${command}". Respond helpfully and concisely.`;
+      
       const geminiAnswer = await askGemini(command, context);
       if (geminiAnswer) {
         speak(geminiAnswer);
       } else {
-        const hint = hasGeminiKey() ? "" : " Configure a Gemini key for open-ended questions.";
-        speak(`I can add tasks, notes, habits, goals, summarize today, or start a timer.${hint}`);
+        const responses = [
+          "I can help with tasks, habits, goals, notes, planning, or focus sessions. What would you like to do?",
+          "Need help? I can manage your tasks, track habits, set goals, take notes, or start a focus timer.",
+          "I'm here to boost your productivity! Ask me about your tasks, habits, goals, or let's start a focus session."
+        ];
+        const hint = hasGeminiKey() ? "" : " Or configure a Gemini key for more personalized responses.";
+        speak(responses[Math.floor(Math.random() * responses.length)] + hint);
       }
     } catch (err) {
       console.warn("Wavvy error:", err);
@@ -424,15 +479,15 @@ export default function WavvyAgent() {
     };
 
     recognition.onend = () => {
-      // If we should still be listening, restart after a short gap.
-      // Wait a bit longer if TTS is playing so they don't fight each other.
+      // If we should still be listening, restart after a safe gap.
+      // Use longer delay to ensure TTS is fully done and echo-free
       if (!listeningRef.current) {
         setListening(false);
         setTranscript("");
         return;
       }
       const ttsPlaying = window.speechSynthesis?.speaking;
-      const delay = ttsPlaying ? 600 : 300;
+      const delay = ttsPlaying ? 1200 : 900; // Longer delays to prevent self-listening
       setTimeout(() => {
         if (!listeningRef.current) return;
         try {

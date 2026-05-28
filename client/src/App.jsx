@@ -6,6 +6,8 @@ import AuthPage from "./pages/AuthPage";
 import Dashboard from "./pages/Dashboard";
 import LoadingScreen from "./components/LoadingScreen";
 
+
+
 export default function App() {
   const { user, booting } = useAuth();
 

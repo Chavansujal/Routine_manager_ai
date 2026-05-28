@@ -12,6 +12,7 @@ import Sidebar from "../components/Sidebar";
 import StatCard from "../components/StatCard";
 import TaskBoard from "../components/TaskBoard";
 import WavvyAgent from "../components/WavvyAgent";
+import WeeklyDashboard from "../components/WeeklyDashboard";
 import { useAuth } from "../state/AuthContext";
 import { useData } from "../state/DataContext";
 
@@ -62,6 +63,9 @@ export default function Dashboard() {
               <NotesPanel />
             </Suspense>
             <HabitsGoals />
+            <div className="glass-card p-6">
+              <WeeklyDashboard />
+            </div>
             <PomodoroFocus />
           </div>
           <WavvyAgent />
